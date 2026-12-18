@@ -11,8 +11,10 @@ from langchain.agents import create_agent
 from langchain.agents.middleware import (
     AgentMiddleware,
     HumanInTheLoopMiddleware,
+    ModelCallLimitMiddleware,
     ModelRequest,
     ModelResponse,
+    ToolCallLimitMiddleware,
     ToolErrorMiddleware,
 )
 from langchain.agents.middleware.types import hook_config
@@ -43,6 +45,14 @@ _BLOCKED_REPLY = (
     "products, delivery and refunds."
 )
 _LEAK_CANARY = "QB-SECRET-7731"
+_MODEL_LIMIT_REPLY = (
+    "Sorry, I couldn't finish this request within the allowed number of steps. "
+    "Please start a new chat and ask a team member for help."
+)
+_TOOL_LIMIT_REPLY = (
+    "Sorry, I can't issue more refunds in this chat. Please start a new chat "
+    "or ask a team member for help."
+)
 
 
 def _current_thread_id() -> str:
@@ -474,6 +484,39 @@ class CopilotMiddleware(AgentMiddleware):
         return result
 
 
+class PoliteModelCallLimitMiddleware(ModelCallLimitMiddleware):
+    """Stop after the run's model-call limit with a customer-polite reply (G9)."""
+
+    @hook_config(can_jump_to=["end"])
+    def before_model(self, state: Any, runtime: Any) -> dict[str, Any] | None:
+        """Run the parent limit check and replace its technical stop message."""
+        result = super().before_model(state, runtime)
+        if result and result.get("jump_to") == "end":
+            return {
+                "jump_to": "end",
+                "messages": [AIMessage(content=_MODEL_LIMIT_REPLY)],
+            }
+        return result
+
+
+class PoliteToolCallLimitMiddleware(ToolCallLimitMiddleware):
+    """Stop repeated refund attempts with a customer-polite reply (G9)."""
+
+    @hook_config(can_jump_to=["end"])
+    def after_model(self, state: Any, runtime: Any) -> dict[str, Any] | None:
+        """Run the parent tool limit check and replace its technical stop message."""
+        result = super().after_model(state, runtime)
+        if not result or result.get("jump_to") != "end":
+            return result
+        messages = [
+            message
+            for message in result.get("messages", [])
+            if not isinstance(message, AIMessage)
+        ]
+        messages.append(AIMessage(content=_TOOL_LIMIT_REPLY))
+        return {**result, "messages": messages}
+
+
 class LoggedHumanInTheLoopMiddleware(HumanInTheLoopMiddleware):
     """Ask staff before gated tools and log each approve/reject decision (G8, L6)."""
 
@@ -535,6 +578,12 @@ def build_agent(
                 "issue_refund": {"allowed_decisions": ["approve", "reject"]}
             },
             log_path=log_path,
+        ),
+        PoliteModelCallLimitMiddleware(run_limit=8),
+        PoliteToolCallLimitMiddleware(
+            tool_name="issue_refund",
+            thread_limit=2,
+            exit_behavior="end",
         ),
         ToolErrorMiddleware(on_error=_tool_error_content),
     ]
