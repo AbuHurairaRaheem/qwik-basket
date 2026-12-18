@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langgraph.types import Command
 
 from copilot.agent import TOOL_NAMES, build_agent
 from copilot.cli import main as cli_main
@@ -368,3 +369,58 @@ def test_L8_cli_logs_summary_and_last_lines(
     assert "find_products" in last_out
     assert "first" not in last_out
     assert "INFO message_out" in last_out or "message_out" in last_out
+
+
+def test_L6_approval_events_count_in_log_summary(tmp_path: Path) -> None:
+    log_path = tmp_path / "copilot.jsonl"
+    store = make_store()
+    model = scripted_model(
+        {
+            "name": "issue_refund",
+            "args": {"order_id": "QB-1001", "sku": "F-102", "reason": "damaged"},
+            "content": "",
+        },
+        "The refund has been issued.",
+    )
+    agent = build_agent(model, store, log_path=str(log_path))
+    config = make_config("approval-summary")
+
+    agent.invoke(
+        {"messages": [{"role": "user", "content": "Refund my damaged milk."}]},
+        config,
+    )
+    assert store.list_refunds() == []
+
+    agent.invoke(
+        Command(
+            resume={
+                "decisions": [
+                    {"type": "approve", "message": "Order and item verified."}
+                ]
+            }
+        ),
+        config,
+    )
+
+    assert len(store.list_refunds()) == 1
+    summary = summarize_logs(log_path)
+    assert summary["messages_in"] == 1
+    assert summary["messages_out"] == 1
+    assert summary["tool_calls"] == 1
+    assert summary["tool_errors"] == 0
+    assert summary["refunds_approved"] == 1
+    assert summary["refunds_rejected"] == 0
+    assert summary["errors"] == 0
+
+    events = read_events(log_path)
+    approvals = [event for event in events if event["event"] == "approval"]
+    assert len(approvals) == 1
+    assert approvals[0]["tool"] == "issue_refund"
+    assert approvals[0]["decision"] == "approve"
+    assert approvals[0]["reason"] == "Order and item verified."
+    assert [event["event"] for event in events] == [
+        "message_in",
+        "approval",
+        "tool_call",
+        "message_out",
+    ]
