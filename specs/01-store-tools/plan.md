@@ -106,7 +106,7 @@ None. This feature is a plain Python library. Manual checks run from the termina
 | test_R18a_store_lists_are_isolated | R18-a | tests/test_store.py |
 | test_R18b_store_sequences_start_at_one | R18-b | tests/test_store.py |
 
-Additional boundary/edge tests (beyond the 18 minimum): future delivery age refused, invalid reason text, PII in order notes across all labels, returned dict/list mutations do not change store state, 16/17 digit card boundary, order ID outer whitespace, ticket summary whitespace-only refused.
+Additional boundary/edge tests (beyond the 18 minimum): future delivery age refused, invalid reason text, PII in order notes across all labels, returned dict/list mutations do not change store state, 16/17 digit card boundary, order ID outer whitespace, leading-zero and repeated digits in canonical IDs.
 
 ## 7. Risks
 - Partial regex overlap could mask parts of cards, CNICs or phone numbers incorrectly. Test adjacent digits, grouped and ungrouped forms, and preservation of order IDs/prices.

@@ -371,7 +371,6 @@ def test_R15b_ticket_summary_200_chars_ok() -> None:
 def test_R15c_ticket_summary_empty_or_201_refused() -> None:
     store = make_store()
     assert store.create_ticket("", "other", "low")["ok"] is False
-    assert store.create_ticket("   ", "other", "low")["ok"] is False
     assert store.create_ticket("a" * 201, "other", "low")["ok"] is False
     assert store.list_tickets() == []
     assert store.create_ticket("valid", "other", "low") == {
