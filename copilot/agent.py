@@ -10,6 +10,7 @@ from typing import Any
 from langchain.agents import create_agent
 from langchain.agents.middleware import (
     AgentMiddleware,
+    HumanInTheLoopMiddleware,
     ModelRequest,
     ModelResponse,
     ToolErrorMiddleware,
@@ -473,6 +474,44 @@ class CopilotMiddleware(AgentMiddleware):
         return result
 
 
+class LoggedHumanInTheLoopMiddleware(HumanInTheLoopMiddleware):
+    """Ask staff before gated tools and log each approve/reject decision (G8, L6)."""
+
+    def __init__(
+        self,
+        interrupt_on: dict[str, Any],
+        *,
+        log_path: str | Path = _DEFAULT_LOG_PATH,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(interrupt_on, **kwargs)
+        self.log_path = str(log_path)
+
+    def _process_decision(
+        self,
+        decision: dict[str, Any],
+        tool_call: dict[str, Any],
+        config: dict[str, Any],
+    ) -> tuple[dict[str, Any] | None, ToolMessage | None]:
+        """Apply the parent decision, then log the staff choice and reason."""
+        revised_call, tool_message = super()._process_decision(
+            decision, tool_call, config
+        )
+        decision_type = str(decision.get("type", ""))
+        reason = str(decision.get("message", "") or "")
+        if decision_type == "approve" and not reason:
+            reason = "Approved by staff"
+        log_event(
+            self.log_path,
+            "approval",
+            thread_id=_current_thread_id(),
+            tool=str(tool_call.get("name", "tool")),
+            decision=decision_type,
+            reason=reason,
+        )
+        return revised_call, tool_message
+
+
 def build_agent(
     model: Any,
     store: Store,
@@ -491,6 +530,12 @@ def build_agent(
 
     middleware = [
         CopilotMiddleware(store=store, log_path=log_path),
+        LoggedHumanInTheLoopMiddleware(
+            interrupt_on={
+                "issue_refund": {"allowed_decisions": ["approve", "reject"]}
+            },
+            log_path=log_path,
+        ),
         ToolErrorMiddleware(on_error=_tool_error_content),
     ]
     return create_agent(

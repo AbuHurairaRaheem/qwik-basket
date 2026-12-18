@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import AIMessage
+from langgraph.types import Command
 
 from copilot.agent import build_agent
 from copilot.config import get_model
@@ -68,6 +69,71 @@ def _final_ai_text(agent: Any, config: dict[str, Any]) -> str | None:
     return _content_text(final_ai.content)
 
 
+def _pending_action_requests(
+    agent: Any, config: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Return tool actions waiting for staff approval in this chat."""
+    state = agent.get_state(config)
+    requests: list[dict[str, Any]] = []
+    for interrupt in getattr(state, "interrupts", ()) or ():
+        value = getattr(interrupt, "value", interrupt)
+        if isinstance(value, dict):
+            requests.extend(value.get("action_requests", []))
+    return requests
+
+
+def _ask_for_decisions(
+    action_requests: list[dict[str, Any]],
+) -> list[dict[str, Any]] | None:
+    """Show each pending action and collect approve/reject decisions in order."""
+    decisions: list[dict[str, Any]] = []
+    for request in action_requests:
+        name = str(request.get("name", "tool"))
+        args = request.get("args", {})
+        print(f"[approval needed] {name} {json.dumps(args, ensure_ascii=False)}")
+        while True:
+            try:
+                choice = input("Approve or reject? (approve/reject): ").strip().lower()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                return None
+
+            if choice in {"approve", "a"}:
+                decisions.append(
+                    {"type": "approve", "message": "Approved by staff"}
+                )
+                break
+            if choice in {"reject", "r"}:
+                reason = ""
+                while not reason:
+                    try:
+                        reason = input("Reason for rejection: ").strip()
+                    except (EOFError, KeyboardInterrupt):
+                        print()
+                        return None
+                    if not reason:
+                        print("Please give a reason for the rejection.")
+                decisions.append({"type": "reject", "message": reason})
+                break
+            print("Please type 'approve' or 'reject'.")
+    return decisions
+
+
+def _stream_updates(
+    agent: Any,
+    payload: Any,
+    config: dict[str, Any],
+) -> None:
+    """Run one graph step and show tool activity while it works."""
+    for chunk in agent.stream(
+        payload,
+        config=config,
+        stream_mode="updates",
+    ):
+        if isinstance(chunk, dict):
+            _show_update(chunk)
+
+
 def run_chat() -> int:
     """Run the interactive staff chat; ``new`` starts a new chat, ``exit`` stops."""
     model = get_model()
@@ -95,13 +161,18 @@ def run_chat() -> int:
 
         config = {"configurable": {"thread_id": thread_id}}
         try:
-            for chunk in agent.stream(
-                {"messages": [{"role": "user", "content": user_text}]},
-                config=config,
-                stream_mode="updates",
-            ):
-                if isinstance(chunk, dict):
-                    _show_update(chunk)
+            payload: Any = {
+                "messages": [{"role": "user", "content": user_text}]
+            }
+            while True:
+                _stream_updates(agent, payload, config)
+                pending = _pending_action_requests(agent, config)
+                if not pending:
+                    break
+                decisions = _ask_for_decisions(pending)
+                if decisions is None:
+                    return 0
+                payload = Command(resume={"decisions": decisions})
             reply = _final_ai_text(agent, config)
         except Exception as exc:  # keep the terminal session alive
             print(f"Copilot: Sorry, something went wrong ({type(exc).__name__}).")
