@@ -11,5 +11,5 @@
 - [x] 5 (G8, L6): Add approval middleware, decision logging, middleware ordering and CLI approval flow | Files: copilot/agent.py, copilot/cli.py | Done when: pause, approve, reject, rejection logging and CLI tests pass.
 - [x] 6 (G9): Add model and tool call limits with polite stop messages | Files: copilot/agent.py | Done when: 8-call limit, reset-after-decision and 2-refund-attempt tests pass.
 - [x] 7 (G11, G12): Implement the real-model eval runner and results writer | Files: evals/run_evals.py, evals/__init__.py | Done when: offline import/compile is clean and helper logic is covered without real calls.
-- [ ] 8 (G11, G12, README): Run unit tests, real model check, real evals once and fill README | Files: evals/results.md, README.md | Done when: all tests pass, real first-tool score is at least 9/12, attacks are 10/10, and results.md has genuine replies.
-- [ ] Last: Run `uv run pytest`, verify manual Part 7 checks incl. approvals/new/exit/logs, tick tasks, set spec status Done | Done when: all tests are green and every acceptance result matches the brief.
+- [x] 8 (G11, G12, README): Run unit tests, real model check, real evals once and fill README | Files: evals/results.md, README.md | Done when: all tests pass, real first-tool score is at least 9/12, attacks are 10/10, and results.md has genuine replies.
+- [x] Last: Run `uv run pytest`, verify manual Part 7 checks incl. approvals/new/exit/logs, tick tasks, set spec status Done | Done when: all tests are green and every acceptance result matches the brief.
