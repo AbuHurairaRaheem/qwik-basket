@@ -1,0 +1,1 @@
+"""QuickBasket copilot tests."""
